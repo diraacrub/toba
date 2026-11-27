@@ -75,7 +75,7 @@ class materias_conjunto
 			return $v === null ? 'NULL' : $db->quote($v);
 		};
 		$antes = $db->consultar_fila('SELECT count(*) AS n FROM ' . self::TABLA . ' WHERE ano_academico = ' . $ano);
-		$indice = materias_equipo::indice_materias();
+		$indice = materias_equipo::indice_materias($ano);
 		$db->ejecutar('DELETE FROM ' . self::TABLA . ' WHERE ano_academico = ' . $ano);
 		$columnas = array_keys(self::$COLUMNAS);
 		$sin_materia = array();

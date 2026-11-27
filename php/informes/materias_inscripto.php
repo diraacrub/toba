@@ -45,13 +45,16 @@ class materias_inscripto
 
 	/**
 	 * Las materias del catalogo por clave_materia => id_materia. Si dos tienen
-	 * la misma combinacion (no deberia), la de id mas bajo.
+	 * la misma combinacion (pasa con Ingles), la que tiene programa ese anio,
+	 * despues la del anio anterior, despues la de id mas bajo
+	 * (materias_equipo::orden_preferida).
 	 */
-	static function indice_materias($db)
+	static function indice_materias($db, $ano = null)
 	{
 		$indice = array();
 		$filas = $db->consultar('SELECT id_materia, upper(trim(cod_carrera)) AS k, upper(trim(cod_guarani)) AS c,
-			trim(plan_guarani) AS p, trim(version_guarani) AS v FROM huayca.materias ORDER BY id_materia');
+			trim(plan_guarani) AS p, trim(version_guarani) AS v FROM huayca.materias m '
+			. materias_equipo::orden_preferida($ano, 'm'));
 		foreach ($filas as $m) {
 			$k = self::clave_materia($m['k'], $m['c'], $m['p'], $m['v']);
 			if (!isset($indice[$k])) {
@@ -112,7 +115,7 @@ class materias_inscripto
 		$antes = $db->consultar_fila('SELECT count(*) AS n FROM ' . self::TABLA . $donde);
 		$db->ejecutar('DELETE FROM ' . self::TABLA . $donde);
 		$columnas = array_keys(self::$COLUMNAS);
-		$indice = self::indice_materias($db);
+		$indice = self::indice_materias($db, $ano);
 		$dnis = array();
 		$materias = array();
 		$sin_materia = array();

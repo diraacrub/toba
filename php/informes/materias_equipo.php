@@ -84,12 +84,18 @@ class materias_equipo
 		return $salida;
 	}
 
-	/** {cod_guarani|cod_carrera|plan_mocovi => id_materia} del catalogo (el primero, si hay dos). */
-	static function indice_materias()
+	/**
+	 * {cod_guarani|cod_carrera|plan_mocovi => id_materia} del catalogo. Si dos
+	 * materias tienen la misma clave (pasa con Ingles: las de 2025, 6, 42,
+	 * 207..., y las que se crearon para 2026, 737 a 745), va la que tiene
+	 * programa ese anio; si no, la que tuvo el anio anterior; si no, la de id
+	 * mas bajo. deptos usa la misma regla (programas._indice_catalogo).
+	 */
+	static function indice_materias($ano = null)
 	{
 		$indice = array();
 		$filas = self::db()->consultar('SELECT id_materia, trim(cod_guarani) AS c, trim(cod_carrera) AS k,
-			trim(plan_mocovi) AS p FROM huayca.materias ORDER BY id_materia');
+			trim(plan_mocovi) AS p FROM huayca.materias m ' . self::orden_preferida($ano, 'm'));
 		foreach ($filas as $m) {
 			$k = $m['c'] . '|' . $m['k'] . '|' . $m['p'];
 			if (!isset($indice[$k])) {
@@ -97,6 +103,24 @@ class materias_equipo
 			}
 		}
 		return $indice;
+	}
+
+	/**
+	 * El ORDER BY de las materias del catalogo ('m' es su alias) para quedarse
+	 * con la primera de cada clave repetida: la que tiene programa ese anio,
+	 * despues la del anio anterior, despues la de id mas bajo. Sin anio, solo
+	 * por id.
+	 */
+	static function orden_preferida($ano, $m)
+	{
+		if ($ano === null || !(int) $ano) {
+			return 'ORDER BY ' . $m . '.id_materia';
+		}
+		$con = function ($a) use ($m) {
+			return '(EXISTS (SELECT 1 FROM huayca.programas p WHERE p.id_materia_prog = ' . $m
+				. ".id_materia AND trim(p.ano_academico) = '" . (int) $a . "')) DESC";
+		};
+		return 'ORDER BY ' . $con($ano) . ', ' . $con((int) $ano - 1) . ', ' . $m . '.id_materia';
 	}
 
 	/** Lo que hay en la tabla para ese anio: {clave => fila}. */
@@ -125,7 +149,7 @@ class materias_equipo
 	{
 		$ano = (int) $ano;
 		$existentes = self::existentes($ano);
-		$indice = self::indice_materias();
+		$indice = self::indice_materias($ano);
 		$plan = array('agregar' => array(), 'reactivar' => array(), 'borrar' => array(),
 			'iguales' => 0, 'repetidas' => 0, 'sin_materia' => array());
 		$vistas = array();
