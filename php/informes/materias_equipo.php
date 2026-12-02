@@ -301,6 +301,40 @@ class materias_equipo
 		return $salida;
 	}
 
+	/**
+	 * Las personas vigentes de un dictado con su rol, para la carga en SIU
+	 * Guarani (GET /rest/documentos, roles_vigentes): los activos del periodo
+	 * (con la misma regla que vigentes), una vez cada legajo y rol. La
+	 * categoria no cuenta: quien tiene dos designaciones con el mismo rol va
+	 * una sola vez; quien es Resp y Aux, dos. Lista de array(apellido, nombre,
+	 * legajo, rol), los responsables primero.
+	 */
+	static function roles_vigentes($filas, $periodo)
+	{
+		$activos = array_filter(self::del_periodo($filas, $periodo), function ($f) {
+			return $f['estado'] === 'activo';
+		});
+		usort($activos, function ($a, $b) {
+			$ra = stripos((string) $a['rol'], 'RES') === 0 ? 0 : 1;
+			$rb = stripos((string) $b['rol'], 'RES') === 0 ? 0 : 1;
+			return $ra !== $rb ? $ra - $rb : strcmp(self::limpio($a['docente']), self::limpio($b['docente']));
+		});
+		$salida = array();
+		$vistos = array();
+		foreach ($activos as $f) {
+			$legajo = ltrim(self::limpio($f['legajo']), '0');
+			$rol = self::limpio($f['rol']);
+			$k = $legajo . '|' . strtoupper($rol);
+			if ($legajo === '' || isset($vistos[$k])) {
+				continue;
+			}
+			$vistos[$k] = true;
+			$partes = explode(',', self::limpio($f['docente']), 2);
+			$salida[] = array(trim($partes[0]), isset($partes[1]) ? trim($partes[1]) : '', $legajo, $rol);
+		}
+		return $salida;
+	}
+
 	/** El equipo vigente de un dictado (una consulta: para un solo programa). */
 	static function vigentes_de($cod_guarani, $cod_carrera, $plan_mocovi, $ano, $periodo)
 	{

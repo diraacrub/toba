@@ -38,6 +38,9 @@ require_once __DIR__ . '/../informes/materias_equipo.php';
  *   - en la fila del programa, equipo_vigente: [{apellido, nombre, legajo,
  *     cargo, dedicacion}], los activos de huayca.materias_equipo para ese
  *     dictado (null antes de 2027 o si la materia no esta en esa tabla).
+ *   - en la fila del programa, roles_vigentes: [{apellido, nombre, legajo,
+ *     rol}], las mismas personas una vez por legajo y rol (sin la
+ *     categoria), para la carga del equipo en SIU Guarani (deptos, guarani.py).
  *
  * El anio es el del programa (el de la planificacion casi siempre coincide;
  * el informe no tiene). Los programas ocultos (observaciones con "[ocultar]",
@@ -173,12 +176,19 @@ class recurso_documentos implements modelable
 			}
 			$f['publicado'] = in_array($f['publicado'], array(true, 't', '1', 1), true);
 			$f['equipo_vigente'] = null;
+			$f['roles_vigentes'] = null;
 			$k = materias_equipo::clave_materia($f['cod_guarani'], $f['cod_carrera'], $f['plan_mocovi']);
 			if ($f['tipo'] === 'programa' && isset($equipos[$k])) {
 				$f['equipo_vigente'] = array();
 				foreach (materias_equipo::vigentes($equipos[$k], $f['periodo_dictado']) as $e) {
 					$f['equipo_vigente'][] = array('apellido' => self::utf8($e[0]), 'nombre' => self::utf8($e[1]),
 						'legajo' => $e[2], 'cargo' => $e[3], 'dedicacion' => $e[4]);
+				}
+				// Para la carga en SIU Guarani (deptos, guarani.py): persona y rol.
+				$f['roles_vigentes'] = array();
+				foreach (materias_equipo::roles_vigentes($equipos[$k], $f['periodo_dictado']) as $e) {
+					$f['roles_vigentes'][] = array('apellido' => self::utf8($e[0]), 'nombre' => self::utf8($e[1]),
+						'legajo' => $e[2], 'rol' => self::utf8($e[3]));
 				}
 			}
 			unset($f['cod_guarani'], $f['plan_mocovi']);
