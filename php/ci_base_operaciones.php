@@ -3,8 +3,136 @@ class ci_base_operaciones extends catedras_ci
 {
 	
 
+	// Aviso al salir con cambios sin guardar: cerrar la pestaña, recargar,
+	// ir a otra operación del menú o apretar un botón que no manda los datos
+	// (p. ej. Volver). Guardar y los demás botones que mandan datos no avisan.
+	// Los cambios en filtros no cuentan.
+	function aviso_cambios_sin_guardar()
+	{
+		echo '<script type="text/javascript">
+	(function() {
+		if (window.__aviso_sin_guardar) { return; }
+		window.__aviso_sin_guardar = true;
+
+		var MSG = "Hay cambios sin guardar. Si sale ahora, se pierden.\n\n\u00bfSalir sin guardar?";
+		var sucio = false, saliendo = false, listo = false, ultimo = null;
+
+		function en_filtro(el) {
+			for (var n = el; n && n !== document; n = n.parentNode) {
+				if (n.id && n.id.indexOf("cuerpo_js_") === 0 && /filtro/i.test(n.id)) { return true; }
+			}
+			return false;
+		}
+
+		function marcar(e) {
+			var el = e.target;
+			if (!el || !el.tagName || !el.form || el.form.name !== "formulario_toba") { return; }
+			var t = el.tagName.toLowerCase();
+			if (t !== "input" && t !== "textarea" && t !== "select") { return; }
+			if (/^(hidden|button|submit|image|reset)$/i.test(el.type || "")) { return; }
+			if (en_filtro(el)) { return; }
+			sucio = true;
+		}
+		document.addEventListener("input", marcar, true);
+		document.addEventListener("change", marcar, true);
+
+		function hay_cambios() {
+			if (sucio) { return true; }
+			if (window.CKEDITOR && CKEDITOR.instances) {
+				for (var k in CKEDITOR.instances) {
+					try { if (CKEDITOR.instances[k].checkDirty()) { return true; } } catch (e) {}
+				}
+			}
+			return false;
+		}
+
+		function limpiar() {
+			sucio = false;
+			if (window.CKEDITOR && CKEDITOR.instances) {
+				for (var k in CKEDITOR.instances) {
+					try { CKEDITOR.instances[k].resetDirty(); } catch (e) {}
+				}
+			}
+		}
+
+		function envolver(proto, nombre, antes) {
+			if (!proto || typeof proto[nombre] !== "function" || proto[nombre].__aviso) { return; }
+			var orig = proto[nombre];
+			proto[nombre] = function() {
+				antes.apply(this, arguments);
+				return orig.apply(this, arguments);
+			};
+			proto[nombre].__aviso = true;
+		}
+
+		function enganchar() {
+			if (!window.toba || typeof toba.comunicar_eventos !== "function" || !window.ei || !window.ci) { return false; }
+			if (toba.__aviso) { return true; }
+			toba.__aviso = true;
+
+			// El último evento elegido: su "validar" es el maneja_datos del botón.
+			var anotar = function(evento) { ultimo = evento; };
+			envolver(ei.prototype, "set_evento", anotar);
+			envolver(ci.prototype, "set_evento", anotar);
+
+			// Agregar, quitar o mover filas de una grilla también es un cambio.
+			if (window.ei_formulario_ml) {
+				var fila = function() { if (listo) { sucio = true; } };
+				var nombres = ["crear_fila", "eliminar_fila", "eliminar_filas", "intercambiar_filas"];
+				for (var i = 0; i < nombres.length; i++) {
+					envolver(ei_formulario_ml.prototype, nombres[i], fila);
+				}
+			}
+
+			var comunicar = toba.comunicar_eventos;
+			toba.comunicar_eventos = function() {
+				var ev = ultimo;
+				ultimo = null;
+				var manda_datos = !ev || ev.validar !== false;
+				if (this._ajax && !this._hay_uploads()) {
+					if (manda_datos) { limpiar(); }
+					return comunicar.apply(this, arguments);
+				}
+				if (!manda_datos && !this._enviado && hay_cambios()) {
+					if (!confirm(MSG)) {
+						for (var o in this._objetos) {
+							if (this._objetos[o] && typeof this._objetos[o].reset_evento === "function") {
+								this._objetos[o].reset_evento();
+							}
+						}
+						return;
+					}
+				}
+				saliendo = true;
+				return comunicar.apply(this, arguments);
+			};
+			return true;
+		}
+
+		window.addEventListener("beforeunload", function(e) {
+			if (saliendo || !hay_cambios()) { return; }
+			e.preventDefault();
+			e.returnValue = MSG;
+			return MSG;
+		});
+		window.addEventListener("pageshow", function() { saliendo = false; });
+		window.addEventListener("load", function() { setTimeout(function() { listo = true; }, 500); });
+
+		if (!enganchar()) {
+			var intentos = 0;
+			var intervalo = setInterval(function() {
+				intentos++;
+				if (enganchar() || intentos >= 100) { clearInterval(intervalo); }
+			}, 100);
+		}
+	})();
+	</script>';
+	}
+
 function ini()
 {
+	$this->aviso_cambios_sin_guardar();
+
 	echo '<script type="text/javascript">
 	(function() {
 
