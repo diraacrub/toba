@@ -1,0 +1,103 @@
+#!/usr/bin/python3 -I
+"""
+Deploy de catedras en huayca, para Claude Code.
+
+Es lo unico que puede ejecutar la clave claude_huayca_deploy (forced command en
+~huayca/.ssh/authorized_keys). Corre como huayca, que es el dueño de
+/opt/catedras. El pedido llega en SSH_ORIGINAL_COMMAND:
+
+    estado     commit desplegado, cambios locales y commits de origin/main
+               que faltan desplegar (hace git fetch; no cambia el arbol)
+    deploy     git pull --ff-only de origin/main y
+               bin/toba proyecto regenerar -p catedras
+
+No hay shell ni otro comando. deploy solo avanza la rama de /opt/catedras
+(que tiene que seguir a origin/main; en huayca se llama master) en linea recta
+(git merge --ff-only): no hace merge, reset ni checkout. Los cambios locales
+del servidor (entorno_toba.env, los CSV de comandos/data) se dejan: si un
+commit nuevo toca alguno, git se niega y no se despliega. Uno a la vez (flock).
+Cada deploy queda anotado en ~/catedras-deploy.log.
+
+Ver deploy/INSTALAR-deploy-claude.md.
+"""
+
+import datetime
+import fcntl
+import os
+import subprocess
+import sys
+
+RAIZ = "/opt/catedras"
+RAMA = "main"
+LOG = os.path.expanduser("~/catedras-deploy.log")
+LOCK = os.path.expanduser("~/.catedras-deploy.lock")
+
+
+def git(*args, check=True):
+    r = subprocess.run(["git", "-C", RAIZ, *args], capture_output=True, text=True)
+    if check and r.returncode != 0:
+        sys.exit(f"git {' '.join(args)} falló:\n{r.stdout}{r.stderr}")
+    return r.stdout.strip()
+
+
+def anotar(texto):
+    with open(LOG, "a", encoding="utf-8") as f:
+        f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} {texto}\n")
+
+
+def estado():
+    git("fetch", "--quiet", "origin", RAMA)
+    print("Desplegado:", git("log", "-1", "--format=%h %ad %s", "--date=short"))
+    sigue = git("rev-parse", "--abbrev-ref", "@{u}", check=False)
+    print("Rama:", git("rev-parse", "--abbrev-ref", "HEAD"), "-> sigue a", sigue or "nada")
+    cambios = git("status", "--porcelain", "--untracked-files=no")
+    print("Cambios locales:", "ninguno" if not cambios else "\n" + cambios)
+    faltan = git("log", "--format=%h %s", f"HEAD..origin/{RAMA}")
+    print("Falta desplegar:", "nada" if not faltan else "\n" + faltan)
+    if subprocess.run(["git", "-C", RAIZ, "merge-base", "--is-ancestor", "HEAD", f"origin/{RAMA}"]).returncode != 0:
+        print(f"OJO: lo desplegado no es ancestro de origin/{RAMA}: deploy no va a avanzar")
+
+
+def deploy():
+    with open(LOCK, "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            sys.exit("Hay otro deploy en curso.")
+        if git("rev-parse", "--abbrev-ref", "@{u}", check=False) != f"origin/{RAMA}":
+            sys.exit(f"La rama de /opt/catedras no sigue a origin/{RAMA}: no despliego.")
+        antes = git("rev-parse", "--short", "HEAD")
+        git("fetch", "--quiet", "origin", RAMA)
+        faltan = git("log", "--format=%h %s", f"HEAD..origin/{RAMA}")
+        if not faltan:
+            print(f"Nada para desplegar: ya está en {antes}.")
+            return
+        r = subprocess.run(["git", "-C", RAIZ, "merge", "--ff-only", f"origin/{RAMA}"],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            anotar(f"deploy FALLÓ en el pull desde {antes}")
+            sys.exit("No se puede avanzar en línea recta (git merge --ff-only):\n" + r.stdout + r.stderr)
+        despues = git("rev-parse", "--short", "HEAD")
+        print(f"Código: {antes} -> {despues}\n{faltan}\n")
+        reg = subprocess.run(
+            ["bash", "-c", ". instalacion/entorno_toba.env && bin/toba proyecto regenerar -p catedras"],
+            cwd=RAIZ, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        print(reg.stdout[-4000:], reg.stderr[-4000:], sep="\n")
+        anotar(f"deploy {antes} -> {despues} (regenerar: {'ok' if reg.returncode == 0 else 'ERROR ' + str(reg.returncode)})")
+        if reg.returncode != 0:
+            sys.exit(f"El código quedó en {despues}, pero regenerar falló (código {reg.returncode}).")
+        print("Listo.")
+
+
+def main():
+    pedido = os.environ.get("SSH_ORIGINAL_COMMAND", "").split()
+    if pedido == ["estado"]:
+        estado()
+    elif pedido == ["deploy"]:
+        deploy()
+    else:
+        sys.exit("Uso: estado | deploy")
+
+
+if __name__ == "__main__":
+    main()

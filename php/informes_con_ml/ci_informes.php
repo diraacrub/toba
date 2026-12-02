@@ -390,6 +390,17 @@ class ci_informes extends ci_base_operaciones
 
 		$suma_resultados = $aprobaron + $desaprobaron + $abandonaron;
 
+		// Sin inscriptos: la materia no tuvo estudiantes, no hay nada que
+		// informar de los puntos 2 a 11. Se firma y se envia igual (el
+		// departamento y Secretaria lo avalan como cualquier informe), pero sin
+		// estudiantes cargados.
+		$sin_inscriptos = isset($datos['sin_inscriptos']) && (string) $datos['sin_inscriptos'] !== ''
+			&& (string) $datos['sin_inscriptos'] !== '0';
+		if ($sin_inscriptos && ((int) $inscriptos + (int) $comenzaron + (int) $aprobaron + (int) $desaprobaron + (int) $abandonaron) > 0) {
+			$tabla->set($datos);
+			throw new toba_error("Marcó 'sin inscriptos' pero cargó estudiantes en el punto 1: deje los números en 0 o destilde 'sin inscriptos'.");
+		}
+
 		if ($comenzaron > $inscriptos) {
 			$tabla->set($datos);
 			throw new toba_error("El número de estudiantes que comenzaron no puede ser mayor que los inscriptos.");
@@ -433,7 +444,8 @@ class ci_informes extends ci_base_operaciones
 			'analisis_por_cargo'
 		);
 
-		if (isset($datos['estado_informe']) && $datos['estado_informe'] === 'depto') {
+		// Sin inscriptos no se exige ningun punto: el tilde ya valida el punto 1.
+		if (isset($datos['estado_informe']) && $datos['estado_informe'] === 'depto' && ! $sin_inscriptos) {
 			foreach ($campos_obligatorios as $campo) {
 
 				// Caso especial: "inscriptos"
