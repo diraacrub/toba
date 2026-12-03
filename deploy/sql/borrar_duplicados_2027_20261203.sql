@@ -1,8 +1,11 @@
--- Borra dos programas 2027 duplicados por un período mal cargado (pedido de
--- Secretaría, 2026-12-03), cada uno con su planificación y su informe:
+-- Borra un programa 2027 duplicado por un período mal cargado (pedido de
+-- Secretaría, 2026-12-03), con su planificación y su informe:
 --
 --   1227  INTRODUCCION A LA MATEMATICA, FISICA Y QUIMICA (PEFB) 2CUAT -> queda 1230 (ANUAL)
---   1216  GESTION DE LOS SERVICIOS DE ENFERMERIA HOSPITALARIOS Y COMUNITARIOS I (LENB) 2CUAT -> queda 956 (ANUAL)
+--
+-- (La primera versión borraba también el 1216, Gestión de los Servicios de
+-- Enfermería I, creyendo que el 956 era la misma materia: es la II. El
+-- control del que queda lo frenó sin cambiar nada. El 1216 queda.)
 --
 -- Se protege solo: si un programa no es el esperado, si no existe el que
 -- queda, o si algo ya salió del estado docente, se publicó o se firmó, aborta
@@ -19,8 +22,7 @@ BEGIN;
 
 CREATE TEMP TABLE borrar (id_programa int PRIMARY KEY, materia text, carrera text, periodo text, queda int);
 INSERT INTO borrar VALUES
-  (1227, 'INTRODUCCION A LA MATEMATICA, FISICA Y QUIMICA', 'PEFB', '2CUAT', 1230),
-  (1216, 'GESTION DE LOS SERVICIOS DE ENFERMERIA HOSPITALARIOS Y COMUNITARIOS I', 'LENB', '2CUAT', 956);
+  (1227, 'INTRODUCCION A LA MATEMATICA, FISICA Y QUIMICA', 'PEFB', '2CUAT', 1230);
 
 -- Lo que hay, para ver antes de que cambie nada.
 SELECT p.id_programa, m.nombre_materia, m.cod_carrera, p.periodo_dictado, trim(p.ano_academico) AS ano,
@@ -87,13 +89,13 @@ DELETE FROM informes WHERE id_prog_informe IN (SELECT id_programa FROM borrar);
 DELETE FROM planificaciones WHERE id_prog_planif IN (SELECT id_programa FROM borrar);
 DELETE FROM programas WHERE id_programa IN (SELECT id_programa FROM borrar);
 
--- Tienen que quedar los respaldos con 2 programas y nada de esos programas en las tablas.
+-- Tiene que quedar el respaldo con 1 programa y nada de ese programa en las tablas.
 DO $$
 BEGIN
-  IF (SELECT count(*) FROM huayca.borrados_20261203_programas) <> 2 THEN RAISE EXCEPTION 'El respaldo no tiene los 2 programas'; END IF;
-  IF EXISTS (SELECT 1 FROM programas WHERE id_programa IN (1227, 1216))
-     OR EXISTS (SELECT 1 FROM planificaciones WHERE id_prog_planif IN (1227, 1216))
-     OR EXISTS (SELECT 1 FROM informes WHERE id_prog_informe IN (1227, 1216)) THEN
+  IF (SELECT count(*) FROM huayca.borrados_20261203_programas) <> 1 THEN RAISE EXCEPTION 'El respaldo no tiene el programa'; END IF;
+  IF EXISTS (SELECT 1 FROM programas WHERE id_programa = 1227)
+     OR EXISTS (SELECT 1 FROM planificaciones WHERE id_prog_planif = 1227)
+     OR EXISTS (SELECT 1 FROM informes WHERE id_prog_informe = 1227) THEN
     RAISE EXCEPTION 'Quedó algo sin borrar';
   END IF;
 END $$;
