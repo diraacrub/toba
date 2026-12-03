@@ -25,6 +25,9 @@ require_once dirname(__FILE__) . '/../informes/materias_equipo.php';
  * No se sobrescribe contenido: solo se crean documentos y se cambian el
  * responsable y el equipo. Del 3 al 5, solo desde catedras_actualizar::DESDE.
  *
+ * Con un alcance (deptos: "aplicar solo estos dictados") se hace lo mismo,
+ * pero solo con esos dictados: el resto del equipo del anio no se toca.
+ *
  * Simular hace exactamente lo mismo y al final deshace todo (ROLLBACK): lo que
  * devuelve es lo que pasaria, con los pasos encadenados como al confirmar (por
  * ejemplo, el informe de un programa nuevo). Sin bloquear tablas ni adelantar
@@ -44,8 +47,14 @@ class catedras_mocovi
 	 * 'vigente' => plan, 'informes' => plan + 'creados', 'vigentes' => los del
 	 * anio despues de aplicar, 'vigentes_cambios' => ver cambios_vigentes).
 	 * Levanta la excepcion de la base si algo falla (y no queda nada).
+	 *
+	 * $alcance: null es el informe completo. Si no, {clave_alcance => true}
+	 * (materias_equipo::clave_alcance) de los dictados que se aplican: el
+	 * equipo solo se sincroniza en esos dictados (lo demas de la tabla no se
+	 * borra) y deptos manda solo las filas de esos dictados en las demas
+	 * listas.
 	 */
-	static function aplicar($ano, $equipo, $alta, $programas, $informes, $usuario, $simular)
+	static function aplicar($ano, $equipo, $alta, $programas, $informes, $usuario, $simular, $alcance = null)
 	{
 		$db = self::db();
 		$r = array();
@@ -57,7 +66,7 @@ class catedras_mocovi
 				$db->ejecutar('LOCK TABLE ' . materias_equipo::TABLA
 					. ', programas, planificaciones, informes IN SHARE ROW EXCLUSIVE MODE');
 			}
-			$r['equipo'] = $equipo ? materias_equipo::aplicar_en($db, $ano, $equipo, $usuario) : null;
+			$r['equipo'] = $equipo ? materias_equipo::aplicar_en($db, $ano, $equipo, $usuario, $alcance) : null;
 			$antes = catedras_actualizar::vigentes_del_anio($ano);
 
 			$r['alta'] = catedras_importar_programas::planificar($alta);
@@ -81,7 +90,8 @@ class catedras_mocovi
 			throw $e;
 		}
 		if (!$simular) {
-			toba::logger()->notice('MOCOVI ' . $ano . ' por ' . $usuario . ': ' . count($r['alta']['nuevos']) . ' programas nuevos, '
+			toba::logger()->notice('MOCOVI ' . $ano . ($alcance !== null ? ' (' . count($alcance) . ' dictados)' : '')
+				. ' por ' . $usuario . ': ' . count($r['alta']['nuevos']) . ' programas nuevos, '
 				. count($r['programas']['actualizar']) . ' actualizados, ' . count($r['vigente']['cambia']) . ' con otro responsable vigente, '
 				. count($r['informes']['creados']) . ' informes creados, ' . count($r['informes']['actualizar']) . ' con otro responsable');
 		}

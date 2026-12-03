@@ -18,7 +18,14 @@ require_once dirname(__FILE__) . '/../administracion/mocovi_anio.php';
  *              "equipo_catedra", "id_programa_anterior", "materia"}, ...],
  *    "programas": [{"id_programa", "legajo_resp", "id_designacion", "cargo_resp",
  *                   "apellido_resp", "nombre_resp", "equipo_catedra", "vigente", "materia"}, ...],
- *    "informes": [{"id_programa", "legajo_resp", ..., "vigente", "materia"}, ...]}
+ *    "informes": [{"id_programa", "legajo_resp", ..., "vigente", "materia"}, ...],
+ *    "alcance": [{"cod_guarani", "cod_carrera", "plan_mocovi", "periodo"}, ...]}
+ *
+ * Sin "alcance" (o null) es el informe completo: el equipo del anio queda
+ * igual al informe y lo que no viene se da de baja. Con "alcance" (una lista
+ * no vacia de dictados: materia y periodo) se aplica solo en esos dictados:
+ * cada fila de "equipo" tiene que ser de uno de ellos y solo se dan de baja
+ * las filas de esos dictados.
  *
  * Lo usa deptos (/programas): el equipo de cada materia, el alta de lo que
  * falta y la actualizacion de lo que ya existe, en una transaccion. Ver
@@ -69,6 +76,44 @@ class recurso_mocovi_anio implements modelable
 			}
 		}
 		return array_values($v);
+	}
+
+	/**
+	 * El alcance pedido: null (el informe completo) o {clave_alcance => true}.
+	 * Lista vacia o mal formada: 400 (una lista vacia no puede querer decir
+	 * "todo": borraria el equipo del anio). Las filas del equipo (ya
+	 * normalizadas) tienen que ser de esos dictados.
+	 */
+	static function alcance($cuerpo, $equipo)
+	{
+		if (!array_key_exists('alcance', $cuerpo) || $cuerpo['alcance'] === null) {
+			return null;
+		}
+		$v = $cuerpo['alcance'];
+		if (!is_array($v) || !$v) {
+			throw new rest_error(400, '"alcance" tiene que ser una lista de dictados, no vacia.');
+		}
+		if (count($v) > self::MAX_FILAS) {
+			throw new rest_error(400, 'Demasiados dictados en "alcance".');
+		}
+		$alcance = array();
+		foreach (array_values($v) as $i => $d) {
+			if (!is_array($d)) {
+				throw new rest_error(400, 'El dictado ' . ($i + 1) . ' de "alcance" no es un objeto.');
+			}
+			foreach (array('cod_guarani', 'cod_carrera', 'plan_mocovi', 'periodo') as $c) {
+				if (self::texto($d, $c) === '') {
+					throw new rest_error(400, 'Al dictado ' . ($i + 1) . " de \"alcance\" le falta $c.");
+				}
+			}
+			$alcance[materias_equipo::clave_alcance($d)] = true;
+		}
+		foreach ($equipo as $i => $f) {
+			if (!isset($alcance[materias_equipo::clave_alcance($f)])) {
+				throw new rest_error(400, 'La fila ' . ($i + 2) . ' del equipo no es de los dictados de "alcance".');
+			}
+		}
+		return $alcance;
 	}
 
 	/** Las filas del alta como las usa catedras_importar_programas. */
@@ -186,6 +231,7 @@ class recurso_mocovi_anio implements modelable
 		} catch (InvalidArgumentException $e) {
 			throw new rest_error(400, $e->getMessage());
 		}
+		$alcance = self::alcance($cuerpo, $equipo);
 		$alta = self::alta(self::lista($cuerpo, 'alta'));
 		foreach ($alta as $f) {
 			if ($f['ano'] !== $ano) {
@@ -196,13 +242,14 @@ class recurso_mocovi_anio implements modelable
 		$quien = substr(preg_replace('/\s+/', ' ', self::texto($cuerpo, 'quien')), 0, 80);
 		$usuario = 'deptos' . ($quien !== '' ? ': ' . $quien : '');
 		try {
-			$r = catedras_mocovi::aplicar((int) $ano, $equipo, $alta, $programas, $informes, $usuario, $simular);
+			$r = catedras_mocovi::aplicar((int) $ano, $equipo, $alta, $programas, $informes, $usuario, $simular, $alcance);
 		} catch (Exception $e) {
 			throw new rest_error(500, 'No se pudo ' . ($simular ? 'simular' : 'guardar') . ' y no se cambio nada.');
 		}
 
 		$e = $r['equipo'];
 		$salida = array('simulado' => $simular, 'ano_academico' => (int) $ano,
+			'alcance' => $alcance === null ? null : count($alcance),
 			'equipo' => array('filas' => count($equipo), 'iguales' => $e['iguales'], 'repetidas' => $e['repetidas']));
 		foreach (array('agregar', 'reactivar', 'borrar', 'sin_materia') as $k) {
 			$salida['equipo']['n_' . $k] = count($e[$k]);

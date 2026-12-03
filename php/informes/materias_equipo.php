@@ -140,15 +140,45 @@ class materias_equipo
 	}
 
 	/**
+	 * La clave de un dictado para el alcance: materia (codigo SIU, carrera,
+	 * plan de Mocovi) y periodo, de una fila de la tabla o del alcance.
+	 */
+	static function clave_alcance($fila)
+	{
+		$partes = array();
+		foreach (array('cod_guarani', 'cod_carrera', 'plan_mocovi', 'periodo') as $c) {
+			$partes[] = self::limpio(isset($fila[$c]) && !is_array($fila[$c]) ? $fila[$c] : '');
+		}
+		return implode('|', $partes);
+	}
+
+	/**
 	 * Que pasaria al aplicar el informe de ese anio. Devuelve
 	 * array('agregar' => filas, 'reactivar' => filas de la tabla,
 	 *       'borrar' => filas de la tabla, 'iguales' => n, 'repetidas' => n,
 	 *       'sin_materia' => filas nuevas que no estan en el catalogo).
+	 *
+	 * $alcance: null es el informe completo (lo que no viene se borra). Si no,
+	 * {clave_alcance => true} de los dictados que se aplican: las filas que
+	 * vienen tienen que ser de esos dictados y solo se borra lo de esos
+	 * dictados; el resto de la tabla no se toca.
 	 */
-	static function planificar($ano, $filas)
+	static function planificar($ano, $filas, $alcance = null)
 	{
 		$ano = (int) $ano;
 		$existentes = self::existentes($ano);
+		if ($alcance !== null) {
+			foreach ($filas as $i => $f) {
+				if (!isset($alcance[self::clave_alcance($f)])) {
+					throw new InvalidArgumentException('La fila ' . ($i + 2) . ' del equipo no es de los dictados que se aplican.');
+				}
+			}
+			foreach ($existentes as $k => $e) {
+				if (!isset($alcance[self::clave_alcance($e)])) {
+					unset($existentes[$k]);
+				}
+			}
+		}
 		$indice = self::indice_materias($ano);
 		$plan = array('agregar' => array(), 'reactivar' => array(), 'borrar' => array(),
 			'iguales' => 0, 'repetidas' => 0, 'sin_materia' => array());
@@ -188,11 +218,11 @@ class materias_equipo
 	 * (catedras_mocovi::aplicar): vuelve a planificar (lo que se simulo puede
 	 * haber cambiado) y escribe. Devuelve el plan aplicado.
 	 */
-	static function aplicar_en($db, $ano, $filas, $usuario)
+	static function aplicar_en($db, $ano, $filas, $usuario, $alcance = null)
 	{
 		$ano = (int) $ano;
 		$usuario = substr((string) $usuario, 0, 100);
-		$plan = self::planificar($ano, $filas);
+		$plan = self::planificar($ano, $filas, $alcance);
 		$q = function ($v) use ($db) {
 			return $v === null ? 'NULL' : $db->quote($v);
 		};
@@ -221,7 +251,7 @@ class materias_equipo
 				actualizado_por = " . $q($usuario) . ' WHERE id_materia_equipo IN (' . $ids($plan['borrar']) . ')');
 		}
 		if ($plan['agregar'] || $plan['reactivar'] || $plan['borrar']) {
-			$obs = 'Informe de Mocovi ' . $ano . ': ' . count($plan['agregar']) . ' agregadas, '
+			$obs = 'Informe de Mocovi ' . $ano . ($alcance !== null ? ' (' . count($alcance) . ' dictados)' : '') . ': ' . count($plan['agregar']) . ' agregadas, '
 				. count($plan['reactivar']) . ' reactivadas, ' . count($plan['borrar']) . ' borradas, '
 				. $plan['iguales'] . ' sin cambios';
 			$db->ejecutar('INSERT INTO huayca.movimientos (nombre_tabla, id_tabla, fecha_movimiento, tipo_movimiento,
