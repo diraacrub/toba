@@ -13,6 +13,7 @@
 require_once __DIR__ . '/catedras_autenticacion_saml.php';
 require_once __DIR__ . '/catedras_autenticacion_keycloak.php';
 require_once __DIR__ . '/catedras_salida.php';
+require_once __DIR__ . '/catedras_celdas.php';
 
 class catedras_contexto_ejecucion extends toba_contexto_ejecucion
 {
@@ -49,6 +50,17 @@ class catedras_contexto_ejecucion extends toba_contexto_ejecucion
 		$this->configurar_menu();
 		if (PHP_SAPI !== 'cli') {
 			catedras_salida::registrar();	// pie institucional en las paginas
+			if (! toba_nucleo::instancia()->es_acceso_rest()) {
+				catedras_celdas::aviso_celda_podada();
+			}
+		}
+	}
+
+	// Una celda de memoria por pestana: borrar las que sobran (ver catedras_celdas)
+	function conf__final()
+	{
+		if (PHP_SAPI !== 'cli' && ! toba_nucleo::instancia()->es_acceso_rest()) {
+			catedras_celdas::podar();
 		}
 	}
 

@@ -18,6 +18,9 @@
  *   contenido (getPostContenido); el getFooterHtml() de Toba se imprime despues
  *   de </body>, fuera del documento.
  *
+ * - Tambien en el <head>: www/js/catedras_pestanas.js, una celda de memoria por
+ *   pestana (ver catedras_celdas).
+ *
  * Estilos: www/css/huayca.css, seccion "Pie". Archivo en ASCII: los acentos van
  * como entidades HTML.
  */
@@ -40,6 +43,22 @@ class catedras_salida
 		$v = is_file($archivo) ? filemtime($archivo) : 0;
 		$url = toba::escaper()->escapeHtmlAttr(toba_recurso::url_proyecto() . "/css/huayca.css?v=$v");
 		return "<link rel='stylesheet' type='text/css' media='screen' href='$url'/>\n";
+	}
+
+	/**
+	 * <script> que le da a cada pestana su celda de memoria de Toba
+	 * (www/js/catedras_pestanas.js), versionado por la fecha del archivo. Solo
+	 * con sesion iniciada: el login y la vuelta de Keycloak no lo necesitan.
+	 */
+	static function script_pestanas()
+	{
+		if (! toba::manejador_sesiones()->existe_usuario_activo()) {
+			return '';
+		}
+		$archivo = __DIR__ . '/../../www/js/catedras_pestanas.js';
+		$v = is_file($archivo) ? filemtime($archivo) : 0;
+		$url = toba::escaper()->escapeHtmlAttr(toba_recurso::url_proyecto() . "/js/catedras_pestanas.js?v=$v");
+		return "<script type='text/javascript' src='$url'></script>\n";
 	}
 
 	/** La URL del favicon, versionada por la fecha del archivo */
@@ -103,7 +122,7 @@ class catedras_tp_basico_salida extends siu_tp_basico
 	{
 		$favicon = toba::escaper()->escapeHtmlAttr(catedras_salida::url_favicon());
 		$salida = preg_replace('/href="[^"]*favicon\.ico[^"]*"/', 'href="' . $favicon . '"', parent::getPlantillasCss());
-		return $salida . catedras_salida::link_tema();
+		return $salida . catedras_salida::link_tema() . catedras_salida::script_pestanas();
 	}
 }
 
