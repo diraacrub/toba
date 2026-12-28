@@ -28,6 +28,15 @@ require_once __DIR__ . '/../informes/materias_equipo.php';
  * (modelo_programa::normalizar_programa); la lista trae ademas el legajo.
  * Todas traen cargo_resp.
  *
+ * Todas traen ademas el recorrido, de huayca.movimientos (y de la firma del
+ * docente, para lo anterior a ese registro):
+ *   - presentado: cuando lo presento el docente por primera vez
+ *     ("AAAA-MM-DD HH:MM:SS"), o null.
+ *   - devuelto: cuando se lo devolvieron, para corregir, a quien lo tiene
+ *     ahora (al docente, o Secretaria al departamento), o null si no esta
+ *     devuelto. La firma del docente vacia no alcanza para saberlo: tambien
+ *     queda asi cuando intenta enviarlo incompleto.
+ *
  * Desde 2027 (materias_equipo::DESDE) traen ademas:
  *   - publicado: si el docente lo ve (el programa vale tambien para su
  *     planificacion). Lo de antes siempre esta publicado.
@@ -107,6 +116,61 @@ class recurso_documentos implements modelable
 		return preg_replace('/[^A-Z0-9]/', '', $v);
 	}
 
+	/**
+	 * El recorrido de un documento: sus movimientos en orden, [[estado, fecha]].
+	 * Avanza docente -> depto -> sac -> aprobado; un paso para atras es una
+	 * devolucion, y vale mientras no vuelva a avanzar. Si el registro no termina
+	 * en el estado que tiene el documento, no se dice que esta devuelto.
+	 */
+	static function recorrido($movimientos, $estado, $firma)
+	{
+		$orden = array('docente' => 0, 'depto' => 1, 'sac' => 2, 'aprobado' => 3);
+		$presentado = $devuelto = null;
+		$en = 'docente';
+		foreach ($movimientos as $m) {
+			list($nuevo, $fecha) = $m;
+			if (! isset($orden[$nuevo])) {
+				continue;
+			}
+			if ($orden[$nuevo] > 0 && $presentado === null) {
+				$presentado = $fecha;
+			}
+			if ($orden[$nuevo] < $orden[$en]) {
+				$devuelto = $fecha;
+			} elseif ($orden[$nuevo] > $orden[$en]) {
+				$devuelto = null;
+			}
+			$en = $nuevo;
+		}
+		// "Firmado electronicamente por ... - 2026-03-04 20:56:45"
+		if (preg_match('/(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s*$/', (string) $firma, $r)
+				&& ($presentado === null || $r[1] < $presentado)) {
+			$presentado = $r[1];
+		}
+		return array('presentado' => $presentado, 'devuelto' => $en === $estado ? $devuelto : null);
+	}
+
+	/** Los movimientos de los documentos de un anio: [tabla][id] => [[estado, fecha]]. */
+	static function movimientos($ano)
+	{
+		$del_anio = 'SELECT id_programa FROM programas WHERE trim(ano_academico) = ' . quote($ano);
+		$filas = toba::db()->consultar("SELECT nombre_tabla, id_tabla, estado_mov,
+				to_char(fecha_movimiento, 'YYYY-MM-DD HH24:MI:SS') AS fecha
+			FROM movimientos
+			WHERE estado_mov IN ('docente', 'depto', 'sac', 'aprobado') AND (
+				(nombre_tabla = 'programas' AND id_tabla IN ($del_anio))
+				OR (nombre_tabla = 'planificaciones' AND id_tabla IN
+					(SELECT id_planificacion FROM planificaciones WHERE id_prog_planif IN ($del_anio)))
+				OR (nombre_tabla = 'informes' AND id_tabla IN
+					(SELECT id_informe FROM informes WHERE id_prog_informe IN ($del_anio))))
+			ORDER BY id_movimiento");
+		$salida = array();
+		foreach ($filas as $f) {
+			$salida[$f['nombre_tabla']][(int) $f['id_tabla']][] = array($f['estado_mov'], $f['fecha']);
+		}
+		return $salida;
+	}
+
 	static function get_list()
 	{
 		$ano = trim((string) ($_GET['ano_academico'] ?? ''));
@@ -145,13 +209,13 @@ class recurso_documentos implements modelable
 		$desde = 'FROM programas p JOIN materias m ON m.id_materia = p.id_materia_prog';
 		$filtro = implode(' AND ', $where);
 		$partes = array(
-			'programa' => "SELECT 'programa' AS tipo, p.id_programa AS id, p.estado, v.publicado, $comun
+			'programa' => "SELECT 'programa' AS tipo, p.id_programa AS id, p.estado, p.firma_doc AS firma, v.publicado, $comun
 				$desde $vig WHERE $filtro",
-			'planificacion' => "SELECT 'planificacion' AS tipo, pl.id_planificacion AS id, pl.estado_planificacion AS estado,
+			'planificacion' => "SELECT 'planificacion' AS tipo, pl.id_planificacion AS id, pl.estado_planificacion AS estado, pl.firma_doc_planif AS firma,
 				v.publicado, $comun
 				FROM planificaciones pl JOIN programas p ON p.id_programa = pl.id_prog_planif
 				JOIN materias m ON m.id_materia = p.id_materia_prog $vig WHERE $filtro",
-			'informe' => "SELECT 'informe' AS tipo, i.id_informe AS id, i.estado_informe AS estado, i.publicado, $comun
+			'informe' => "SELECT 'informe' AS tipo, i.id_informe AS id, i.estado_informe AS estado, i.firma_doc_inf AS firma, i.publicado, $comun
 				FROM informes i JOIN informes_programas p ON p.id_informe_programa = i.id_informe
 				JOIN materias m ON m.id_materia = p.id_materia_prog $vig WHERE $filtro",
 		);
@@ -168,6 +232,8 @@ class recurso_documentos implements modelable
 		$sql .= ' ORDER BY d.id_programa, d.tipo';
 
 		$salida = array();
+		$movimientos = self::movimientos($ano);
+		$tablas = array('programa' => 'programas', 'planificacion' => 'planificaciones', 'informe' => 'informes');
 		// El equipo vigente sale de materias_equipo (una consulta para el anio).
 		$equipos = ((int) $ano >= materias_equipo::DESDE) ? materias_equipo::del_anio($ano) : array();
 		foreach (toba::db()->consultar($sql) as $f) {
@@ -175,6 +241,8 @@ class recurso_documentos implements modelable
 				$f[$c] = ($f[$c] === null || $f[$c] === '') ? null : (int) $f[$c];
 			}
 			$f['publicado'] = in_array($f['publicado'], array(true, 't', '1', 1), true);
+			$f += self::recorrido($movimientos[$tablas[$f['tipo']]][$f['id']] ?? array(), trim((string) $f['estado']), $f['firma']);
+			unset($f['firma']);
 			$f['equipo_vigente'] = null;
 			$f['roles_vigentes'] = null;
 			$k = materias_equipo::clave_materia($f['cod_guarani'], $f['cod_carrera'], $f['plan_mocovi']);

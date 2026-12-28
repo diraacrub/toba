@@ -1965,6 +1965,19 @@ if ($estado_al_cargar === 'docente'
 			toba::db('catedras')->ejecutar($sql_update);
 		}
 
+		// La presentacion queda en movimientos, como en las operaciones de
+		// siempre: de ahi sale cuando se presento y si despues se devolvio
+		// (/rest/documentos). La fecha, la de PHP, como en las otras.
+		if ($estado_al_cargar === 'docente' && $estado_nuevo === 'depto') {
+			foreach (array('programas' => $id_programa, 'planificaciones' => $id_planificacion) as $tabla => $id) {
+				toba::db('catedras')->ejecutar('INSERT INTO movimientos (nombre_tabla, id_tabla, fecha_movimiento,
+					tipo_movimiento, usuario_movimiento, observaciones, estado_mov) VALUES (' . quote($tabla) . ', '
+					. (int) $id . ', ' . quote(date('Y-m-d H:i:s')) . ', ' . quote('Presentacion conjunta') . ', '
+					. quote(toba::usuario()->get_id()) . ', ' . quote('Presentacion conjunta: docente -> depto') . ', '
+					. quote('depto') . ')');
+			}
+		}
+
 		// -------------------------------------------------------------------
 		// 14. Limpiar los datos pendientes despues del guardado exitoso.
 		// -------------------------------------------------------------------

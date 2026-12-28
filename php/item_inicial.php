@@ -5,7 +5,8 @@
  * Saludo, la guia de uso que corresponde a cada perfil (www/ayuda/: docentes,
  * departamentos, Secretaria Academica; admin ve las tres), el acceso a Gestion
  * Academica (departamentos y Secretaria) y las fechas de las Obligaciones
- * Docentes (Anexo I del Calendario Academico CRUB 1719/25).
+ * Docentes y de los departamentos (Anexo II del Calendario Academico CRUB
+ * 2027, Res. CD-GAP 0341/2026).
  *
  * Los estilos estan en www/css/huayca.css (seccion "Inicio"), con el resto del
  * tema. Archivo en ASCII: los acentos van como entidades HTML.
@@ -86,26 +87,43 @@ if ($ve_obligaciones) {
 	// --- Obligaciones docentes ---
 	echo '<section class="hy-tarjeta">';
 	echo '<h2>Obligaciones docentes</h2>';
-	echo '<p class="hy-fuente">Anexo I &middot; Calendario Acad&eacute;mico CRUB 1719/25</p>';
+	echo '<p class="hy-fuente">Calendario Acad&eacute;mico CRUB 2027 &middot; Res. CD-GAP 0341/2026</p>';
 	echo '<p>Se solicita a los/as Profesores/as encargados/as de c&aacute;tedra el estricto cumplimiento de las fechas establecidas.</p>';
 
 	echo '<ul class="hy-fechas">';
 	echo '<li>'
-		. '<span class="hy-fecha">18 de febrero &ndash; 6 de marzo</span>'
+		. '<span class="hy-fecha">17 de febrero &ndash; 5 de marzo</span>'
 		. '<span class="hy-que"><strong>Programas y planificaciones</strong> &middot; asignaturas del primer cuatrimestre y anuales</span>'
 		. '</li>';
 	echo '<li>'
-		. '<span class="hy-fecha">27 de julio &ndash; 7 de agosto</span>'
+		. '<span class="hy-fecha">26 de julio &ndash; 6 de agosto</span>'
 		. '<span class="hy-que"><strong>Programas y planificaciones</strong> &middot; asignaturas del segundo cuatrimestre</span>'
 		. '</li>';
 	echo '<li>'
-		. '<span class="hy-fecha">Hasta el 11 de diciembre</span>'
+		. '<span class="hy-fecha">Hasta el 10 de diciembre</span>'
 		. '<span class="hy-que"><strong>Informe de c&aacute;tedra</strong> &middot; asignaturas de 1&deg; y 2&deg; cuatrimestre y anuales</span>'
 		. '</li>';
 	echo '</ul>';
 
 	echo '<p class="hy-nota">Programas y planificaciones se presentan a trav&eacute;s de Huayca a Directores/as o Delegados/as Departamentales.</p>';
 	echo '</section>';
+
+	if ($es_depto || $es_sac || $es_admin) {
+		// --- Lo del departamento: el otro vencimiento ---
+		echo '<section class="hy-tarjeta">';
+		echo '<h2>Departamentos: elevar a Secretar&iacute;a Acad&eacute;mica</h2>';
+		echo '<p class="hy-fuente">Calendario Acad&eacute;mico CRUB 2027 &middot; Res. CD-GAP 0341/2026</p>';
+		echo '<ul class="hy-fechas">';
+		foreach (array(
+			'Hasta el 15 de marzo' => '<strong>Programas y planificaciones</strong> &middot; asignaturas del primer cuatrimestre y anuales',
+			'Hasta el 17 de agosto' => '<strong>Programas y planificaciones</strong> &middot; asignaturas del segundo cuatrimestre',
+			'Hasta el 17 de diciembre' => '<strong>Informe de c&aacute;tedra</strong> &middot; asignaturas de 1&deg; y 2&deg; cuatrimestre y anuales',
+		) as $fecha => $que) {
+			echo '<li><span class="hy-fecha">' . $fecha . '</span><span class="hy-que">' . $que . '</span></li>';
+		}
+		echo '</ul>';
+		echo '</section>';
+	}
 }
 
 echo '</div>';
