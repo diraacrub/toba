@@ -738,6 +738,29 @@ protected function ml_equipo_conf($form, $ml)
 }
 
 /**
+ * Antes de atender lo que llega del navegador: en esos dos multilinea los
+ * campos de texto estan ocultos (ml_equipo_conf) y el docente sale del select,
+ * asi que no se exigen. toba_ei_formulario recuerda que efs se ocultaron
+ * (pre_eventos), pero toba_ei_formulario_ml no lo llama: sin esto, cualquier
+ * fila daba "Se produjo un error en la validacion del ef", y para entonces el
+ * programa ya habia pasado al departamento.
+ */
+function disparar_eventos()
+{
+	if (isset($this->_pantalla_id_eventos) && $this->_pantalla_id_eventos === 'pant_edicion'
+			&& !empty($this->equipo_planif())) {
+		foreach (array('horario_de_consulta', 'otras_tareas') as $ml) {
+			$c = $this->ml_equipo_config($ml);
+			foreach ($c['texto'] as $ef) {
+				$this->dep($ml)->ef($ef)->set_obligatorio(false);
+			}
+		}
+	}
+	$this->equipo_planif = null;	// se vuelve a leer: lo que se guarda ahora puede cambiarlo
+	parent::disparar_eventos();
+}
+
+/**
  * Lo que llega del multilinea: con el select, el docente sale de la opcion
  * elegida (no de lo que mande el navegador).
  */
@@ -1818,6 +1841,16 @@ if ($comentario_nuevo !== '') {
 			$datos['firma_doc'] = $firma_a_aplicar;
 		}
 
+		// La firma del docente al presentar. El formulario 3 tambien la prepara,
+		// pero su evento corre despues de este: no llegaba a guardarse.
+		$firma_presentacion = '';
+		if ($estado_al_cargar === 'docente' && $estado_nuevo === 'depto') {
+			$ahora = new DateTime('now', new DateTimeZone('America/Argentina/Buenos_Aires'));
+			$firma_presentacion = "Firmado electr\xf3nicamente por " . toba::usuario()->get_nombre()
+				. " - Responsable de C\xe1tedra - " . $ahora->format('Y-m-d H:i:s');
+			$datos['firma_doc'] = $firma_presentacion;
+		}
+
 
 
 		// -------------------------------------------------------------------
@@ -1865,6 +1898,7 @@ if ($estado_al_cargar === 'docente'
 
 	$actualizaciones[] = 'estado_planificacion = '
 		. quote('depto');
+	$actualizaciones[] = 'firma_doc_planif = ' . quote($firma_presentacion);
 }
 		
 
@@ -1967,12 +2001,13 @@ if ($estado_al_cargar === 'docente'
 
 		// La presentacion queda en movimientos, como en las operaciones de
 		// siempre: de ahi sale cuando se presento y si despues se devolvio
-		// (/rest/documentos). La fecha, la de PHP, como en las otras.
+		// (/rest/documentos). La fecha, en hora argentina, como la firma: ni la
+		// base ni PHP la tienen puesta (UTC), y de noche cambiaria el dia.
 		if ($estado_al_cargar === 'docente' && $estado_nuevo === 'depto') {
 			foreach (array('programas' => $id_programa, 'planificaciones' => $id_planificacion) as $tabla => $id) {
 				toba::db('catedras')->ejecutar('INSERT INTO movimientos (nombre_tabla, id_tabla, fecha_movimiento,
 					tipo_movimiento, usuario_movimiento, observaciones, estado_mov) VALUES (' . quote($tabla) . ', '
-					. (int) $id . ', ' . quote(date('Y-m-d H:i:s')) . ', ' . quote('Presentacion conjunta') . ', '
+					. (int) $id . ', ' . quote($ahora->format('Y-m-d H:i:s')) . ', ' . quote('Presentacion conjunta') . ', '
 					. quote(toba::usuario()->get_id()) . ', ' . quote('Presentacion conjunta: docente -> depto') . ', '
 					. quote('depto') . ')');
 			}

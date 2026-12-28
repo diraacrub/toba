@@ -249,6 +249,7 @@ abstract class ci_aval_programas_y_planif extends ci_programas_y_planif
 		}
 		$usuario = toba::usuario()->get_id();
 		$obs = 'Aval conjunto (' . $this->rol() . '): ' . $p['estado'] . ' -> ' . $estado . ($html !== '' ? ', con comentario' : '');
+		$ahora = new DateTime('now', new DateTimeZone('America/Argentina/Buenos_Aires'));	// la base esta en UTC
 		$db->abrir_transaccion();
 		try {
 			$n = $db->ejecutar('UPDATE programas SET ' . implode(', ', $sets)
@@ -264,7 +265,7 @@ abstract class ci_aval_programas_y_planif extends ci_programas_y_planif
 				}
 				$db->ejecutar('INSERT INTO movimientos (nombre_tabla, id_tabla, fecha_movimiento, tipo_movimiento,
 					usuario_movimiento, observaciones, estado_mov) VALUES (' . quote($tabla) . ', ' . (int) $id
-					. ', now(), ' . quote('Aval conjunto') . ', ' . quote($usuario) . ', ' . quote($obs) . ', '
+					. ', ' . quote($ahora->format('Y-m-d H:i:s')) . ', ' . quote('Aval conjunto') . ', ' . quote($usuario) . ', ' . quote($obs) . ', '
 					. quote($estado) . ')');
 			}
 			$db->cerrar_transaccion();
